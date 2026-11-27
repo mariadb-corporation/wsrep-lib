@@ -744,6 +744,10 @@ try
         }
         lock.unlock();
 
+        /* wait until storage engines have recovery work completed,
+           InnoDB background rollbacking can take a long time */
+        server_service_.wait_for_recovery_completion();
+
         if (id_.is_undefined())
         {
             assert(0);

@@ -188,6 +188,15 @@ namespace wsrep
             wsrep::client_service& client_service) = 0;
 
         /**
+         * Wait until the storage layer has finished background recovery
+         * work (for example rollback of transactions recovered at startup)
+         * which could conflict with applying replicated write sets.
+         * Called from sst_received() after the server has been initialized
+         * and before the provider is told to start applying IST.
+         */
+        virtual void wait_for_recovery_completion() { }
+
+        /**
          * Set the current replication position of the server
          * storage.
          *

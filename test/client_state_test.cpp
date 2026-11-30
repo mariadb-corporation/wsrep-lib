@@ -218,6 +218,59 @@ BOOST_FIXTURE_TEST_CASE(client_state_error_toi_conn_failure_deadline_passed,
     check_error(wsrep::e_timeout_error);
 }
 
+// Without a deadline there is a single attempt, and a connection failure
+// is reported as timeout. The DBMS relies on this to report a node which is
+// not in primary component (galera_split_brain) as lock wait timeout.
+BOOST_FIXTURE_TEST_CASE(client_state_error_toi_conn_failure_no_deadline,
+                        client_state_error_fixture)
+{
+    sc.provider().certify_result_ = wsrep::provider::error_connection_failed;
+    sc.provider().enter_toi_fail_count_ = toi_safety_net;
+    BOOST_REQUIRE(cc.enter_toi_local(keys, buf) == 1);
+    BOOST_REQUIRE(sc.provider().enter_toi_calls() == 1);
+    BOOST_REQUIRE(cc.in_toi() == false);
+    check_error(wsrep::e_timeout_error);
+}
+
+// Size exceeded error is never retried, whatever the deadline, and is
+// reported as such along with the provider status.
+BOOST_FIXTURE_TEST_CASE(client_state_error_toi_size_exceeded_no_deadline,
+                        client_state_error_fixture)
+{
+    sc.provider().certify_result_ = wsrep::provider::error_size_exceeded;
+    sc.provider().enter_toi_fail_count_ = toi_safety_net;
+    BOOST_REQUIRE(cc.enter_toi_local(keys, buf) == 1);
+    BOOST_REQUIRE(sc.provider().enter_toi_calls() == 1);
+    BOOST_REQUIRE(cc.in_toi() == false);
+    BOOST_REQUIRE(cc.mode() == wsrep::client_state::m_local);
+    check_error(wsrep::e_size_exceeded_error,
+                wsrep::provider::error_size_exceeded);
+    // Not a deadlock: no retry is requested
+    BOOST_REQUIRE(cc.after_statement() == 0);
+}
+
+BOOST_FIXTURE_TEST_CASE(client_state_error_toi_size_exceeded_deadline,
+                        client_state_error_fixture)
+{
+    sc.provider().certify_result_ = wsrep::provider::error_size_exceeded;
+    sc.provider().enter_toi_fail_count_ = toi_safety_net;
+    BOOST_REQUIRE(cc.enter_toi_local(keys, buf, after(10000)) == 1);
+    BOOST_REQUIRE(sc.provider().enter_toi_calls() == 1);
+    check_error(wsrep::e_size_exceeded_error,
+                wsrep::provider::error_size_exceeded);
+}
+
+BOOST_FIXTURE_TEST_CASE(client_state_error_toi_size_exceeded_deadline_passed,
+                        client_state_error_fixture)
+{
+    sc.provider().certify_result_ = wsrep::provider::error_size_exceeded;
+    sc.provider().enter_toi_fail_count_ = toi_safety_net;
+    BOOST_REQUIRE(cc.enter_toi_local(keys, buf, after(-1000)) == 1);
+    BOOST_REQUIRE(sc.provider().enter_toi_calls() == 1);
+    check_error(wsrep::e_size_exceeded_error,
+                wsrep::provider::error_size_exceeded);
+}
+
 // The deadline is in the future but expires while retrying.
 BOOST_FIXTURE_TEST_CASE(client_state_error_toi_cert_failure_deadline_expires,
                         client_state_error_fixture)
@@ -334,6 +387,55 @@ BOOST_FIXTURE_TEST_CASE(client_state_error_nbo_phase_one_conn_failure,
     BOOST_REQUIRE(sc.provider().enter_toi_calls() == 1);
     BOOST_REQUIRE(cc.mode() == wsrep::client_state::m_local);
     check_error(wsrep::e_timeout_error);
+}
+
+BOOST_FIXTURE_TEST_CASE(client_state_error_nbo_phase_one_conn_failure_no_deadline,
+                        client_state_error_fixture)
+{
+    sc.provider().certify_result_ = wsrep::provider::error_connection_failed;
+    sc.provider().enter_toi_fail_count_ = toi_safety_net;
+    BOOST_REQUIRE(cc.begin_nbo_phase_one(keys, buf) == 1);
+    BOOST_REQUIRE(sc.provider().enter_toi_calls() == 1);
+    BOOST_REQUIRE(cc.mode() == wsrep::client_state::m_local);
+    check_error(wsrep::e_timeout_error);
+}
+
+BOOST_FIXTURE_TEST_CASE(client_state_error_nbo_phase_one_size_exceeded,
+                        client_state_error_fixture)
+{
+    sc.provider().certify_result_ = wsrep::provider::error_size_exceeded;
+    sc.provider().enter_toi_fail_count_ = toi_safety_net;
+    BOOST_REQUIRE(cc.begin_nbo_phase_one(keys, buf) == 1);
+    BOOST_REQUIRE(sc.provider().enter_toi_calls() == 1);
+    BOOST_REQUIRE(cc.mode() == wsrep::client_state::m_local);
+    check_error(wsrep::e_size_exceeded_error,
+                wsrep::provider::error_size_exceeded);
+
+    cc.reset_error();
+    BOOST_REQUIRE(cc.begin_nbo_phase_one(keys, buf, after(10000)) == 1);
+    BOOST_REQUIRE(sc.provider().enter_toi_calls() == 2);
+    BOOST_REQUIRE(cc.mode() == wsrep::client_state::m_local);
+    check_error(wsrep::e_size_exceeded_error,
+                wsrep::provider::error_size_exceeded);
+}
+
+BOOST_FIXTURE_TEST_CASE(client_state_error_nbo_phase_two_size_exceeded,
+                        client_state_error_fixture)
+{
+    wsrep::mutable_buffer err;
+    BOOST_REQUIRE(cc.begin_nbo_phase_one(keys, buf) == 0);
+    BOOST_REQUIRE(cc.end_nbo_phase_one(err) == 0);
+    check_error(wsrep::e_success);
+
+    sc.provider().certify_result_ = wsrep::provider::error_size_exceeded;
+    sc.provider().enter_toi_fail_count_ = 1 + toi_safety_net;
+    const size_t calls_before(sc.provider().enter_toi_calls());
+    BOOST_REQUIRE(cc.begin_nbo_phase_two(keys, after(10000)) == 1);
+    BOOST_REQUIRE(sc.provider().enter_toi_calls() == calls_before + 1);
+    // NBO is abandoned if phase two cannot be started
+    BOOST_REQUIRE(cc.mode() == wsrep::client_state::m_local);
+    check_error(wsrep::e_size_exceeded_error,
+                wsrep::provider::error_size_exceeded);
 }
 
 BOOST_FIXTURE_TEST_CASE(client_state_error_nbo_end_phase_one_failure,

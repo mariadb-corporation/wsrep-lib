@@ -573,6 +573,7 @@ wsrep::client_state::poll_enter_toi(
                     << wait_until.time_since_epoch().count());
     enum wsrep::provider::status status;
     timed_out = false;
+    bool const retry(wait_until.time_since_epoch().count() != 0);
     wsrep::ws_meta poll_meta; // tmp var for polling, as enter_toi may clear meta arg on errors
     do
     {
@@ -593,14 +594,14 @@ wsrep::client_state::poll_enter_toi(
             }
             poll_meta = wsrep::ws_meta();
         }
-        if (status == wsrep::provider::error_certification_failed ||
-            status == wsrep::provider::error_connection_failed)
+        if (retry &&
+            (status == wsrep::provider::error_certification_failed ||
+             status == wsrep::provider::error_connection_failed))
         {
             ::usleep(300000);
         }
         lock.lock();
-        timed_out = !(wait_until.time_since_epoch().count() &&
-                      wsrep::clock::now() < wait_until);
+        timed_out = !(retry && wsrep::clock::now() < wait_until);
     }
     while ((status == wsrep::provider::error_certification_failed ||
             status == wsrep::provider::error_connection_failed) &&
@@ -647,6 +648,10 @@ int wsrep::client_state::enter_toi_local(const wsrep::key_array& keys,
     }
     case wsrep::provider::error_certification_failed:
         override_error(e_deadlock_error, status);
+        ret = 1;
+        break;
+    case wsrep::provider::error_size_exceeded:
+        override_error(e_size_exceeded_error, status);
         ret = 1;
         break;
     default:
@@ -790,6 +795,10 @@ int wsrep::client_state::begin_nbo_phase_one(
         override_error(e_deadlock_error, status);
         ret = 1;
         break;
+    case wsrep::provider::error_size_exceeded:
+        override_error(e_size_exceeded_error, status);
+        ret = 1;
+        break;
     default:
         if (timed_out) {
             override_error(e_timeout_error);
@@ -876,6 +885,10 @@ int wsrep::client_state::begin_nbo_phase_two(
         break;
     case wsrep::provider::error_provider_failed:
         override_error(e_interrupted_error, status);
+        ret= 1;
+        break;
+    case wsrep::provider::error_size_exceeded:
+        override_error(e_size_exceeded_error, status);
         ret= 1;
         break;
     default:

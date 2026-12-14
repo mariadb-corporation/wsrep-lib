@@ -45,6 +45,9 @@ namespace wsrep
             , commit_order_leave_result_()
             , release_result_()
             , replay_result_()
+            , enter_toi_fail_count_(static_cast<size_t>(-1))
+            , leave_toi_result_()
+            , causal_read_result_(wsrep::provider::error_not_implemented)
             , group_id_("1")
             , server_id_("1")
             , group_seqno_(0)
@@ -56,6 +59,7 @@ namespace wsrep
             , toi_write_sets_()
             , toi_start_transaction_()
             , toi_commit_()
+            , enter_toi_calls_()
         { }
 
         enum wsrep::provider::status
@@ -252,20 +256,26 @@ namespace wsrep
                 ++toi_start_transaction_;
             if (flags & wsrep::provider::flag::commit)
                 ++toi_commit_;
-            return certify_result_;
+            // The first enter_toi_fail_count_ calls return certify_result_,
+            // the rest succeed.
+            return (enter_toi_calls_++ < enter_toi_fail_count_ ?
+                    certify_result_ : wsrep::provider::success);
         }
 
         enum wsrep::provider::status leave_toi(wsrep::client_id,
                                                const wsrep::ws_meta&,
                                                const wsrep::mutable_buffer&)
             WSREP_OVERRIDE
-        { return wsrep::provider::success; }
+        { return leave_toi_result_; }
 
         std::pair<wsrep::gtid, enum wsrep::provider::status>
         causal_read(int) const WSREP_OVERRIDE
         {
-            return std::make_pair(wsrep::gtid::undefined(),
-                                  wsrep::provider::error_not_implemented);
+            return std::make_pair(
+                causal_read_result_ == wsrep::provider::success ?
+                wsrep::gtid(group_id_, wsrep::seqno(group_seqno_)) :
+                wsrep::gtid::undefined(),
+                causal_read_result_);
         }
         enum wsrep::provider::status wait_for_gtid(const wsrep::gtid&,
             int) const WSREP_OVERRIDE
@@ -331,7 +341,13 @@ namespace wsrep
         enum wsrep::provider::status commit_order_leave_result_;
         enum wsrep::provider::status release_result_;
         enum wsrep::provider::status replay_result_;
+        // Number of enter_toi() calls which return certify_result_
+        // before enter_toi() starts to succeed. Default is "always".
+        size_t enter_toi_fail_count_;
+        enum wsrep::provider::status leave_toi_result_;
+        enum wsrep::provider::status causal_read_result_;
 
+        size_t enter_toi_calls() const { return enter_toi_calls_; }
         size_t start_fragments() const { return start_fragments_; }
         size_t fragments() const { return fragments_; }
         size_t commit_fragments() const { return commit_fragments_; }
@@ -351,6 +367,7 @@ namespace wsrep
         size_t toi_write_sets_;
         size_t toi_start_transaction_;
         size_t toi_commit_;
+        size_t enter_toi_calls_;
     };
 }
 

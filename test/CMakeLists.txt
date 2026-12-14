@@ -9,6 +9,7 @@ set(TEST_SOURCES
   mock_storage_service.cpp
   test_utils.cpp
   buffer_test.cpp
+  client_state_test.cpp
   gtid_test.cpp
   id_test.cpp
   nbo_test.cpp

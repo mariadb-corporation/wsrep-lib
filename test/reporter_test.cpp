@@ -64,7 +64,7 @@ read_file(const char* const filename)
     std::ifstream       input(filename, std::ios::binary);
     std::vector<char>   buffer(std::istreambuf_iterator<char>(input), {});
     json::stream_parser parser;
-    json::error_code    err;
+    boost::system::error_code err;
 
     parser.write(buffer.data(), buffer.size(), err);
     if (err)
